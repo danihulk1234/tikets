@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Generador de Tickets - Registro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+        .animate-fade-in { animation: fadeIn 0.3s ease-out forwards; }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
+        }
+        .animate-shake { animation: shake 0.3s ease-in-out; }
+        
+        @media (max-width: 640px) {
+            .ticket-responsive {
+                width: 100% !important;
+                max-width: 100% !important;
+                padding: 1.5rem !important;
+            }
+            .ticket-numero {
+                font-size: 3.5rem !important;
+            }
+            .ticket-titulo {
+                font-size: 1.5rem !important;
+            }
+        }
+    </style>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-app.js";
+        import { getDatabase, ref, runTransaction, onValue } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-database.js";
+
+        const firebaseConfig = {
+            apiKey: "TU_API_KEY",
+            authDomain: "TU_PROYECTO.firebaseapp.com",
+            databaseURL: "https://TU_PROYECTO-default-rtdb.firebaseio.com",
+            projectId: "TU_PROYECTO",
+            storageBucket: "TU_PROYECTO.appspot.com",
+            messagingSenderId: "123456789",
+            appId: "1:123456789:web:abcdef123456"
+        };
+
+        try {
+            const app = initializeApp(firebaseConfig);
+            const db = getDatabase(app);
+            const contadorRef = ref(db, 'contadorGlobal');
+            window.firebaseRefs = { contador: contadorRef };
+            window.firebaseRunTransaction = runTransaction;
+            window.firebaseOnValue = onValue;
+            window.firebaseReady = true;
+        } catch (e) {
+            console.warn("Firebase no configurado. Modo local activo.");
+            window.firebaseReady = false;
+        }
+    </script>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-2 sm:p-4">
+
+    <!-- MODAL CÓDIGO ADMIN -->
+    <div id="modalAdmin" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden items-center justify-center z-[60] p-3 sm:p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-4 sm:p-6 animate-fade-in mx-auto">
+            <h3 class="text-lg font-bold text-gray-800 mb-2 text-center">Acceso Administrador</h3>
+            <p class="text-sm text-gray-500 text-center mb-4">Ingrese el código para activar el modo prueba.</p>
+            <input type="password" id="inputCodigoAdmin" maxlength="4" placeholder="••••" inputmode="numeric"
+                class="w-full p-3 text-center text-2xl tracking-[0.5em] border rounded-lg outline-none focus:ring-2 focus:ring-blue-500 font-mono mb-4" />
+            <p id="msgErrorAdmin" class="text-red-600 text-sm text-center hidden mb-3">Código incorrecto</p>
+            <div class="flex gap-3">
+                <button id="btnCerrarAdmin" class="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-2 rounded-lg transition text-sm">Cancelar</button>
+                <button id="btnConfirmarAdmin" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 rounded-lg transition text-sm">Confirmar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PANTALLA FUERA DE HORARIO -->
+    <div id="pantallaHorario" class="hidden bg-white p-6 sm:p-8 rounded-2xl shadow-xl w-full max-w-md text-center mx-auto">
+        <div class="text-5xl sm:text-6xl mb-4">⏰</div>
+        <h2 class="text-xl sm:text-2xl font-bold text-gray-800 mb-2">Fuera de horario</h2>
+        <p class="text-gray-600 mb-4 text-sm sm:text-base">El registro de tickets solo está disponible en el siguiente horario:</p>
+        <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
+            <p class="text-blue-800 font-bold text-base sm:text-lg">12:00 PM – 1:30 PM</p>
+        </div>
+        <p id="relojActual" class="text-sm text-gray-500 font-mono mb-6"></p>
+        <button id="btnModoAdmin" class="text-xs text-gray-400 hover:text-blue-600 underline transition">Acceso Administrador</button>
+    </div>
+
+    <!-- PANTALLA YA REGISTRADO -->
+    <div id="pantallaRegistrado" class="hidden bg-white p-6 sm:p-8 rounded-2xl shadow-xl w-full max-w-md text-center mx-auto">
+        <div class="text-5xl sm:text-6xl mb-4">✅</div>
+        <h2 class="text-xl sm:text-2xl font-bold text-gray-800 mb-2">Ya estás registrado</h2>
+        <p class="text-gray-600 mb-4 text-sm sm:text-base">Este dispositivo ya generó un ticket. Solo se permite un registro por dispositivo.</p>
+        <div class="bg-gray-50 rounded-lg p-4 text-left space-y-2 text-sm">
+            <p><span class="text-gray-500">Nombre:</span> <strong id="regNombre" class="text-gray-800"></strong></p>
+            <p><span class="text-gray-500">Cédula:</span> <strong id="regCedula" class="text-gray-800"></strong></p>
+            <p><span class="text-gray-500">Carrera:</span> <strong id="regCarrera" class="text-gray-800"></strong></p>
+            <p><span class="text-gray-500">Ticket N°:</span> <strong id="regTicket" class="text-gray-800"></strong></p>
+            <p><span class="text-gray-500">Código:</span> <strong id="regCodigo" class="text-gray-800 font-mono"></strong></p>
+            <p><span class="text-gray-500">Fecha:</span> <strong id="regFecha" class="text-gray-800"></strong></p>
+        </div>
+    </div>
+
+    <!-- PANTALLA DUPLICADO -->
+    <div id="pantallaDuplicado" class="hidden bg-white p-6 sm:p-8 rounded-2xl shadow-xl w-full max-w-md text-center mx-auto">
+        <div class="text-5xl sm:text-6xl mb-4">🚫</div>
+        <h2 class="text-xl sm:text-2xl font-bold text-gray-800 mb-2">Registro duplicado</h2>
+        <p class="text-gray-600 mb-4 text-sm sm:text-base">Ya existe un ticket registrado con estos datos personales.</p>
+        <div class="bg-gray-50 rounded-lg p-4 text-left space-y-2 text-sm">
+            <p><span class="text-gray-500">Nombre:</span> <strong id="dupNombre" class="text-gray-800"></strong></p>
+            <p><span class="text-gray-500">Cédula:</span> <strong id="dupCedula" class="text-gray-800"></strong></p>
+            <p><span class="text-gray-500">Carrera:</span> <strong id="dupCarrera" class="text-gray-800"></strong></p>
+            <p><span class="text-gray-500">Ticket N°:</span> <strong id="dupTicket" class="text-gray-800"></strong></p>
+            <p><span class="text-gray-500">Fecha:</span> <strong id="dupFecha" class="text-gray-800"></strong></p>
+        </div>
+        <button id="btnVolverDuplicado" class="mt-6 w-full bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-2 rounded-lg transition">Volver</button>
+    </div>
+
+    <!-- FORMULARIO PRINCIPAL -->
+    <div id="formContainer" class="hidden bg-white p-6 sm:p-8 rounded-2xl shadow-xl w-full max-w-sm relative mx-auto">
+        <div id="badgeModoPrueba" class="hidden absolute -top-3 left-1/2 -translate-x-1/2 bg-red-600 text-white text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider shadow-lg">Modo Prueba Activo</div>
+        <div class="text-center mb-6">
+            <h1 class="text-xl sm:text-2xl font-bold text-gray-800">Ticket de Registro</h1>
+            <p class="text-xs text-gray-500 mt-1">Horario: 12:00 PM – 1:30 PM</p>
+            <p class="text-xs text-blue-600 mt-1 font-medium">Tickets disponibles: <span id="ticketsRestantes">500</span></p>
+            <p id="msgFirebase" class="text-[10px] text-orange-500 mt-1 hidden">⚠️ Usando contador local (pruebas)</p>
+        </div>
+        <form id="ticketForm" class="space-y-4">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
+                <input type="text" id="nombre" required class="w-full p-3 border rounded-lg outline-none focus:ring-2 focus:ring-blue-500 text-base" />
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Apellido</label>
+                <input type="text" id="apellido" required class="w-full p-3 border rounded-lg outline-none focus:ring-2 focus:ring-blue-500 text-base" />
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Cédula</label>
+                <input type="text" id="cedula" required class="w-full p-3 border rounded-lg outline-none focus:ring-2 focus:ring-blue-500 text-base" />
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Carrera / Corte</label>
+                <select id="carrera" required class="w-full p-3 border rounded-lg outline-none focus:ring-2 focus:ring-blue-500 bg-white text-base">
+                    <option value="" disabled selected>Seleccione una carrera...</option>
+                    <option value="Petroquímica">Petroquímica</option>
+                    <option value="Geofísica">Geofísica</option>
+                    <option value="Gestión Integral de Hidrocarburos">Gestión Integral de Hidrocarburos</option>
+                    <option value="Yacimientos de Hidrocarburos">Yacimientos de Hidrocarburos</option>
+                </select>
+            </div>
+            <p id="msgErrorForm" class="text-red-600 text-sm text-center hidden"></p>
+            <button type="submit" id="btnGenerar" disabled
+                class="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-bold py-3 rounded-lg transition mt-4 text-base">Generar
+                Ticket</button>
+        </form>
+    </div>
+
+    <!-- MODAL VISTA PREVIA -->
+    <div id="modalPreview" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden items-center justify-center z-50 p-3 sm:p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md p-4 sm:p-6 animate-fade-in mx-auto max-h-[95vh] overflow-y-auto">
+            <h2 class="text-lg sm:text-xl font-bold text-gray-800 mb-4 text-center">Vista Previa del Ticket</h2>
+
+            <div id="ticketVisual" class="border-2 border-blue-600 rounded-xl p-4 sm:p-6 mb-6 bg-white">
+                <div class="border-b-2 border-gray-200 pb-3 mb-3 text-center">
+                    <h3 class="text-xl sm:text-2xl font-black text-gray-800">TICKET DE TURNO</h3>
+                    <p id="previewFecha" class="text-xs text-gray-500 mt-1 font-mono"></p>
+                </div>
+
+                <div class="text-center my-4">
+                    <p class="text-xs text-gray-500 uppercase tracking-widest mb-1">Número Asignado</p>
+                    <div id="previewNumero" class="text-5xl sm:text-6xl font-black text-blue-600 font-mono">---</div>
+                </div>
+
+                <div class="bg-blue-50 p-2 rounded mb-3 text-center">
+                    <p class="text-[10px] text-blue-600 uppercase tracking-wider font-bold">Carrera</p>
+                    <p id="previewCarrera" class="text-sm font-bold text-blue-800"></p>
+                </div>
+
+                <div class="bg-gray-50 p-3 rounded-lg text-left space-y-2">
+                    <p><span class="text-gray-500 text-xs">Nombre:</span> <br /> <strong id="previewNombre" class="text-sm sm:text-base"></strong></p>
+                    <p><span class="text-gray-500 text-xs">Cédula:</span> <br /> <strong id="previewCedula" class="text-sm sm:text-base"></strong></p>
+                </div>
+
+                <div class="mt-3 pt-3 border-t-2 border-dashed border-gray-300 text-center">
+                    <p class="text-[10px] text-gray-400 uppercase">Código de Autentificación</p>
+                    <div id="previewCodigo" class="text-base sm:text-lg font-mono font-bold text-gray-800 tracking-widest">---</div>
+                </div>
+
+                <p class="mt-3 text-[10px] text-gray-400 text-center uppercase">Conserve este documento</p>
+            </div>
+
+            <div class="flex gap-3">
+                <button id="btnCancelar" class="flex-1 bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-3 rounded-lg transition text-sm sm:text-base">Cancelar</button>
+                <button id="btnConfirmarDescargar" class="flex-1 bg-green-600 hover:bg-green-700 text-white font-bold py-3 rounded-lg transition flex items-center justify-center gap-2 text-sm sm:text-base">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    <span id="txtBtnConfirmar">Confirmar y Descargar</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- CONTENEDOR OCULTO PARA IMAGEN -->
+    <div id="ticketPrint" class="bg-white p-6 sm:p-8 w-full max-w-[400px] border-4 border-blue-600 fixed"
+        style="left: -9999px; top: -9999px; z-index: -1;">
+        <div class="border-b-2 border-gray-200 pb-4 mb-4 text-center">
+            <h2 class="ticket-titulo text-2xl sm:text-3xl font-black text-gray-800">TICKET DE TURNO</h2>
+            <p id="txtFecha" class="text-xs text-gray-500 mt-1 font-mono"></p>
+        </div>
+
+        <div class="text-center my-6">
+            <p class="text-sm text-gray-500 uppercase tracking-widest mb-2">Número Asignado</p>
+            <div id="txtNumero" class="ticket-numero text-6xl sm:text-7xl font-black text-blue-600 font-mono">---</div>
+        </div>
+
+        <div class="bg-blue-50 p-3 rounded-lg text-center mb-4">
+            <p class="text-xs text-blue-600 uppercase tracking-wider font-bold">Carrera</p>
+            <p id="txtCarrera" class="text-base sm:text-lg font-bold text-blue-800"></p>
+        </div>
+
+        <div class="bg-gray-50 p-4 rounded-lg text-left">
+            <p class="mb-2"><span class="text-gray-500 text-sm">Nombre:</span> <br /> <strong id="txtNombre" class="text-base sm:text-lg"></strong></p>
+            <p><span class="text-gray-500 text-sm">Cédula:</span> <br /> <strong id="txtCedula" class="text-base sm:text-lg"></strong></p>
+        </div>
+
+        <div class="mt-4 pt-4 border-t-2 border-dashed border-gray-300 text-center">
+            <p class="text-xs text-gray-400 uppercase mb-1">Código de Autentificación</p>
+            <div id="txtCodigo" class="text-lg sm:text-xl font-mono font-bold text-gray-800 tracking-widest">---</div>
+            <p class="text-[10px] text-gray-400 mt-1">Verifique la autenticidad de este ticket</p>
+        </div>
+
+        <p class="mt-6 text-xs text-gray-400 text-center uppercase">Conserve este documento</p>
+    </div>
+
+    <script>
+        /* ==================== CONFIGURACIÓN ==================== */
+        const HORA_INICIO = 12;
+        const HORA_FIN = 13;
+        const MINUTO_FIN = 30;
+        const MAX_TICKETS = 500;
+        const STORAGE_KEY = 'ticket_registro_v2';
+        const STORAGE_REGISTROS_KEY = 'tickets_registrados_v2';
+        const ADMIN_CODE = '0000';
+        const SESSION_PRUEBA_KEY = 'modo_prueba_activo';
+
+        /* ==================== ESTADO ==================== */
+        let contadorLocal = 1; // En caso de no usar Firebase
+        let dbReady = false;
+        let datosPendientes = null;
+        let generando = false;
+
+        /* ==================== UTILIDADES ==================== */
+        function esModoPrueba() {
+            return sessionStorage.getItem(SESSION_PRUEBA_KEY) === 'true';
+        }
+        function activarModoPrueba() {
+            sessionStorage.setItem(SESSION_PRUEBA_KEY, 'true');
+        }
+        function obtenerFechaFormateada() {
+            const ahora = new Date();
+            return ahora.toLocaleDateString('es-ES', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric'
+            }) + ' ' + ahora.toLocaleTimeString('es-ES', {
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+
+        function verificarHorario() {
+            if (esModoPrueba()) return true;
+            const ahora = new Date();
+            const hora = ahora.getHours();
+            const minuto = ahora.getMinutes();
+            const minutosTotales = hora * 60 + minuto;
+            const inicioMinutos = HORA_INICIO * 60;
+            const finMinutos = HORA_FIN * 60 + MINUTO_FIN;
+            const reloj = document.getElementById('relojActual');
+            if (reloj) {
+                reloj.textContent = `Hora actual: ${ahora.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
+            }
+            return minutosTotales >= inicioMinutos && minutosTotales <= finMinutos;
+        }
+
+        function yaRegistrado() {
+            return localStorage.getItem(STORAGE_KEY) !== null;
+        }
+
+        function yaRegistradoPorDatos(nombre, apellido, cedula) {
+            const registros = JSON.parse(localStorage.getItem(STORAGE_REGISTROS_KEY) || '[]');
+            const nombreCompletoBusq = (nombre + ' ' + apellido).trim().toLowerCase();
+            const cedulaLimpia = cedula.trim().toLowerCase();
+            return registros.find(r => {
+                const rNombre = (r.nombre + ' ' + r.apellido).trim().toLowerCase();
+                const rCedula = r.cedula.trim().toLowerCase();
+                return rNombre === nombreCompletoBusq && rCedula === cedulaLimpia;
+            }) || null;
+        }
+
+        function guardarRegistro(datos) {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(datos));
+            const registros = JSON.parse(localStorage.getItem(STORAGE_REGISTROS_KEY) || '[]');
+
+            const existe = registros.findIndex(r => {
+                const rNombre = (r.nombre + ' ' + r.apellido).trim().toLowerCase();
+                const rCedula = r.cedula.trim().toLowerCase();
+                const nombreComplete = (datos.nombre + ' ' + datos.apellido).trim().toLowerCase();
+                const cedulaTbl = datos.cedula.trim().toLowerCase();
+                return rNombre === nombreComplete && rCedula === cedulaTbl;
+            }) !== -1;
+            if (!existe) {
+                registros.push({
+                    nombre: datos.nombre,
+                    apellido: datos.apellido,
+                    cedula: datos.cedula,
+                    carrera: datos.carrera,
+                    numero: datos.numero,
+                    codigo: datos.codigo,
+                    fecha: datos.fecha,
+                    fechaISO: new Date().toISOString()
+                });
+                localStorage.setItem(STORAGE_REGISTROS_KEY, JSON.stringify(registros));
+            }
+        }
+
+        function mostrarRegistroExistente() {
+            const datos = JSON.parse(localStorage.getItem(STORAGE_KEY));
+            if (!datos) return;
+            document.getElementById('regNombre').textContent = datos.nombreCompleto;
+            document.getElementById('regCedula').textContent = datos.cedula;
+            document.getElementById('regCarrera').textContent = datos.carrera;
+            document.getElementById('regTicket').textContent = datos.numero;
+            document.getElementById('regCodigo').textContent = datos.codigo;
+            document.getElementById('regFecha').textContent = datos.fecha || 'No disponible';
+            document.getElementById('pantallaRegistrado').classList.remove('hidden');
+        }
+
+        function mostrarDuplicado(datosExistente) {
+            document.getElementById('dupNombre').textContent = datosExistente.nombre + ' ' + datosExistente.apellido;
+            document.getElementById('dupCedula').textContent = datosExistente.cedula;
+            document.getElementById('dupCarrera').textContent = datosExistente.carrera;
+            document.getElementById('dupTicket').textContent = datosExistente.numero;
+            document.getElementById('dupFecha').textContent = datosExistente.fecha || 'No disponible';
+            document.getElementById('pantallaDuplicado').classList.remove('hidden');
+            document.getElementById('formContainer').classList.add('hidden');
+        }
+
+        /* ==================== FIREBASE ==================== */
+        function esperarFirebase(callback, intentos = 0) {
+            if (window.firebaseReady === true && window.firebaseRefs) {
+                dbReady = true;
+                callback();
+            } else if (intentos < 30) {
+                setTimeout(() => esperarFirebase(callback, intentos + 1), 100);
+            } else {
+                dbReady = false;
+                document.getElementById('msgFirebase')?.classList.remove('hidden');
+            }
+        }
+
+        async function obtenerNumeroTicket() {
+            if (dbReady && window.firebaseRefs && window.firebaseRunTransaction) {
+                return new Promise((resolve, reject) => {
+                    const { contador } = window.firebaseRefs;
+                    const { runTransaction } = window.firebaseRunTransaction;
+                    runTransaction(contador, (valorActual) => {
+                        if (valorActual === null) return 1;
+                        let siguiente = valorActual + 1;
+                        if (siguiente > MAX_TICKETS) siguiente = 1;
+                        return siguiente;
+                    }).then((resultado) => {
+                        if (resultado.committed) {
+                            resolve(resultado.snapshot.val());
+                        } else {
+                            reject(new Error("Transacción no confirmada"));
+                        }
+                    }).catch((err) => {
+                        console.warn("Firebase falló, usando local:", err);
+                        resolve(contadorLocal++);
+                    });
+                });
+            }
+            return contadorLocal++;
+        }
+
+        function escucharContador() {
+            if (!dbReady || !window.firebaseRefs) return;
+            const { contador } = window.firebaseRefs;
+            const { onValue } = window.firebaseOnValue;
+            onValue(contador, (snapshot) => {
+                const val = snapshot.val() || 0;
+                const restantes = MAX_TICKETS - val;
+                const el = document.getElementById('ticketsRestantes');
+                if (el) el.textContent = restantes > 0 ? restantes : MAX_TICKETS;
+            });
+        }
+
+        /* ==================== UI ==================== */
+        function mostrarFormulario() {
+            if (yaRegistrado()) {
+                mostrarRegistroExistente();
+                document.getElementById('formContainer').classList.add('hidden');
+                return;
+            }
+            document.getElementById('formContainer').classList.remove('hidden');
+            if (esModoPrueba()) {
+                document.getElementById('badgeModoPrueba').classList.remove('hidden');
+            }
+            checkInputs();
+        }
+
+        /* ==================== ADMIN ==================== */
+        const modalAdmin = document.getElementById('modalAdmin');
+        const btnModoAdmin = document.getElementById('btnModoAdmin');
+        const btnCerrarAdmin = document.getElementById('btnCerrarAdmin');
+        const btnConfirmarAdmin = document.getElementById('btnConfirmarAdmin');
+        const inputCodigoAdmin = document.getElementById('inputCodigoAdmin');
+        const msgErrorAdmin = document.getElementById('msgErrorAdmin');
+
+        function abrirModalAdmin() {
+            modalAdmin.classList.remove('hidden');
+            modalAdmin.classList.add('flex');
+            inputCodigoAdmin.value = '';
+            msgErrorAdmin.classList.add('hidden');
+            setTimeout(() => inputCodigoAdmin.focus(), 100);
+        }
+
+        function cerrarModalAdmin() {
+            modalAdmin.classList.add('hidden');
+            modalAdmin.classList.remove('flex');
+        }
+
+        function validarAdmin() {
+            const codigo = inputCodigoAdmin.value.trim();
+            if (codigo === ADMIN_CODE) {
+                activarModoPrueba();
+                cerrarModalAdmin();
+                document.getElementById('pantallaHorario').classList.add('hidden');
+                mostrarFormulario();
+            } else {
+                msgErrorAdmin.classList.remove('hidden');
+                inputCodigoAdmin.classList.add('animate-shake');
+                setTimeout(() => inputCodigoAdmin.classList.remove('animate-shake'), 300);
+            }
+        }
+
+        btnModoAdmin?.addEventListener('click', abrirModalAdmin);
+        btnCerrarAdmin?.addEventListener('click', cerrarModalAdmin);
+        btnConfirmarAdmin?.addEventListener('click', validarAdmin);
+        inputCodigoAdmin?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') validarAdmin();
+        });
+
+        /* ==================== FORMULARIO ==================== */
+        const ticketForm = document.getElementById('ticketForm');
+        const nombreInput = document.getElementById('nombre');
+        const apellidoInput = document.getElementById('apellido');
+        const cedulaInput = document.getElementById('cedula');
+        const carreraInput = document.getElementById('carrera');
+        const btnGenerar = document.getElementById('btnGenerar');
+        const msgErrorForm = document.getElementById('msgErrorForm');
+
+        function checkInputs() {
+            const valid = nombreInput.value.trim() && apellidoInput.value.trim() &&
+                cedulaInput.value.trim() && carreraInput.value;
+            btnGenerar.disabled = !valid || yaRegistrado();
+        }
+
+        [nombreInput, apellidoInput, cedulaInput, carreraInput].forEach(el => {
+            el.addEventListener('input', () => {
+                checkInputs();
+                msgErrorForm.classList.add('hidden');
+            });
+        });
+
+        ticketForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            msgErrorForm.classList.add('hidden');
+
+            const nombre = nombreInput.value.trim();
+            const apellido = apellidoInput.value.trim();
+            const cedula = cedulaInput.value.trim();
+            const carrera = carreraInput.value;
+
+            if (yaRegistrado()) {
+                mostrarRegistroExistente();
+                return;
+            }
+
+            const duplicado = yaRegistradoPorDatos(nombre, apellido, cedula);
+            if (duplicado) {
+                mostrarDuplicado(duplicado);
+                return;
+            }
+
+            const nombreCompleto = nombre + ' ' + apellido;
+            const fecha = obtenerFechaFormateada();
+
+            datosPendientes = {
+                nombre,
+                apellido,
+                nombreCompleto,
+                cedula,
+                carrera,
+                fecha,
+                numero: null,
+                codigo: null
+            };
+
+            document.getElementById('previewNumero').textContent = '---';
+            document.getElementById('previewCodigo').textContent = '---';
+            document.getElementById('previewCarrera').textContent = datosPendientes.carrera;
+            document.getElementById('previewNombre').textContent = datosPendientes.nombreCompleto;
+            document.getElementById('previewCedula').textContent = datosPendientes.cedula;
+            document.getElementById('previewFecha').textContent = datosPendientes.fecha;
+
+            document.getElementById('modalPreview').classList.remove('hidden');
+            document.getElementById('modalPreview').classList.add('flex');
+        });
+
+        /* ==================== MODAL PREVIEW ==================== */
+        const btnCancelar = document.getElementById('btnCancelar');
+        const btnConfirmarDescargar = document.getElementById('btnConfirmarDescargar');
+        const txtBtnConfirmar = document.getElementById('txtBtnConfirmar');
+        const modalPreview = document.getElementById('modalPreview');
+
+        btnCancelar?.addEventListener('click', () => {
+            modalPreview.classList.add('hidden');
+            modalPreview.classList.remove('flex');
+            datosPendientes = null;
+            generando = false;
+            txtBtnConfirmar.textContent = 'Confirmar y Descargar';
+            btnConfirmarDescargar.disabled = false;
+            btnConfirmarDescargar.classList.remove('opacity-50', 'cursor-not-allowed');
+        });
+
+        btnConfirmarDescargar?.addEventListener('click', async () => {
+            if (!datosPendientes || generando) return;
+
+            const duplicado = yaRegistradoPorDatos(datosPendientes.nombre, datosPendientes.apellido, datosPendientes.cedula);
+            if (duplicado) {
+                modalPreview.classList.add('hidden');
+                modalPreview.classList.remove('flex');
+                mostrarDuplicado(duplicado);
+                return;
+            }
+
+            generando = true;
+            txtBtnConfirmar.textContent = 'Generando...';
+            btnConfirmarDescargar.disabled = true;
+            btnConfirmarDescargar.classList.add('opacity-50', 'cursor-not-allowed');
+
+            try {
+                const numero = await obtenerNumeroTicket();
+                const codigo = Math.random().toString(36).substring(2, 8).toUpperCase();
+
+                datosPendientes.numero = String(numero).padStart(3, '0');
+                datosPendientes.codigo = codigo;
+
+                document.getElementById('previewNumero').textContent = datosPendientes.numero;
+                document.getElementById('previewCodigo').textContent = datosPendientes.codigo;
+
+                const ticketPrint = document.getElementById('ticketPrint');
+                const esMobile = window.innerWidth < 640;
+
+                if (esMobile) {
+                    ticketPrint.style.width = '100%';
+                    ticketPrint.style.maxWidth = '350px';
+                } else {
+                    ticketPrint.style.width = '400px';
+                    ticketPrint.style.maxWidth = '400px';
+                }
+
+                document.getElementById('txtNumero').textContent = datosPendientes.numero;
+                document.getElementById('txtCarrera').textContent = datosPendientes.carrera;
+                document.getElementById('txtNombre').textContent = datosPendientes.nombreCompleto;
+                document.getElementById('txtCedula').textContent = datosPendientes.cedula;
+                document.getElementById('txtCodigo').textContent = datosPendientes.codigo;
+                document.getElementById('txtFecha').textContent = datosPendientes.fecha;
+
+                const canvas = await html2canvas(ticketPrint, {
+                    scale: esMobile ? 3 : 2,
+                    useCORS: true,
+                    allowTaint: true,
+                    backgroundColor: '#ffffff',
+                    width: esMobile ? 350 : 400,
+                    height: ticketPrint.scrollHeight
+                });
+
+                const link = document.createElement('a');
+                link.download = `Ticket_${datosPendientes.numero}_${datosPendientes.cedula}.jpg`;
+                link.href = canvas.toDataURL('image/jpeg', 0.95);
+                link.click();
+
+                guardarRegistro(datosPendientes);
+
+                modalPreview.classList.add('hidden');
+                modalPreview.classList.remove('flex');
+
+                mostrarRegistroExistente();
+                document.getElementById('formContainer').classList.add('hidden');
+
+                generando = false;
+                txtBtnConfirmar.textContent = 'Confirmar y Descargar';
+                btnConfirmarDescargar.disabled = false;
+                btnConfirmarDescargar.classList.remove('opacity-50', 'cursor-not-allowed');
+            } catch (err) {
+                console.error('Error al generar ticket:', err);
+                alert('Error al generar el ticket. Intente de nuevo.');
+                generando = false;
+                txtBtnConfirmar.textContent = 'Confirmar y Descargar';
+                btnConfirmarDescargar.disabled = false;
+                btnConfirmarDescargar.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        });
+
+        /* ==================== DUPLICADO - VOLVER ==================== */
+        document.getElementById('btnVolverDuplicado')?.addEventListener('click', () => {
+            document.getElementById('pantallaDuplicado').classList.add('hidden');
+            document.getElementById('formContainer').classList.remove('hidden');
+            ticketForm.reset();
+            checkInputs();
+        });
+
+        /* ==================== INICIALIZACIÓN ==================== */
+        function init() {
+            if (yaRegistrado()) {
+                mostrarRegistroExistente();
+                return;
+            }
+
+            if (verificarHorario()) {
+                esperarFirebase(() => {
+                    escucharContador();
+                    mostrarFormulario();
+                });
+                mostrarFormulario();
+            } else {
+                document.getElementById('pantallaHorario').classList.remove('hidden');
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>
